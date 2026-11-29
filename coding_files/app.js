@@ -68,11 +68,19 @@
   let modal = state.forced && !state.ending ? { type: "battery" } : null;
   let gateError = "";
   let dialError = "";
-  let ringtoneRevealed = state.viewed.includes("ringtone");
+  let ringtoneAudio = null;
+  let ringtoneStatus = "Ready to play.";
   let game = null;
   let gameInterval = null;
   let toastTimeout = null;
   let audioContext = null;
+  let voicemailAudio = null;
+  let voicemailId = null;
+  let voicemailStatus = "Ready to play.";
+  let endingAudio = null;
+  let endingAudioStatus = state.ending ? "finished" : "idle";
+  let gameMusicAudio = null;
+  let gameEffectAudio = null;
 
   function save() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* In-memory play still works. */ }
@@ -111,14 +119,137 @@
       });
     } catch { /* Audio is optional. */ }
   }
+  function stopVoicemail() {
+    if (voicemailAudio) {
+      voicemailAudio.pause();
+      voicemailAudio.currentTime = 0;
+    }
+    voicemailAudio = null;
+    voicemailId = null;
+    voicemailStatus = "Ready to play.";
+  }
+  function stopRingtone() {
+    if (ringtoneAudio) ringtoneAudio.pause();
+    ringtoneAudio = null;
+    ringtoneStatus = "Ready to play.";
+  }
+  function setRingtoneStatus(message) {
+    ringtoneStatus = message;
+    const status = document.getElementById("ringtone-status");
+    if (!status) return;
+    status.textContent = message;
+    localize(status);
+  }
+  function playRingtone() {
+    if (state.muted) { toast("Turn sound on to hear the recording."); return; }
+    stopRingtone();
+    const audio = new Audio("../assets/audio/ringtone.mp3");
+    ringtoneAudio = audio;
+    audio.addEventListener("ended", () => {
+      if (ringtoneAudio !== audio) return;
+      ringtoneAudio = null;
+      setRingtoneStatus("Ringtone finished.");
+    });
+    audio.play().then(() => { if (ringtoneAudio === audio) setRingtoneStatus("Playing ringtone."); })
+      .catch(() => { if (ringtoneAudio === audio) { ringtoneAudio = null; setRingtoneStatus("Ringtone could not be played."); } });
+  }
+  function setVoicemailStatus(message) {
+    voicemailStatus = message;
+    const status = document.getElementById("voicemail-status");
+    if (!status) return;
+    status.textContent = message;
+    localize(status);
+  }
+  function playVoicemail(replay = false) {
+    const item = DATA.voicemails.find(entry => entry.id === ui.payload);
+    if (!item) return;
+    if (state.muted) { toast("Turn sound on to hear the recording."); return; }
+    if (voicemailId !== item.id) {
+      stopVoicemail();
+      voicemailAudio = new Audio(item.audio);
+      voicemailAudio.preload = "auto";
+      voicemailAudio.addEventListener("ended", () => setVoicemailStatus("Recording finished."));
+      voicemailId = item.id;
+    }
+    voicemailAudio.muted = state.muted;
+    if (replay || voicemailAudio.ended) voicemailAudio.currentTime = 0;
+    voicemailAudio.play().then(() => setVoicemailStatus(replay ? "Replaying recording." : "Playing recording.")).catch(() => toast("Recording could not be played."));
+  }
+  function stopEndingAudio() {
+    if (endingAudio) endingAudio.pause();
+    endingAudio = null;
+    endingAudioStatus = "idle";
+  }
+  function playEndingAudio() {
+    const item = DATA.endings[state.ending];
+    if (!item?.audio || endingAudio || endingAudioStatus !== "ringing") return;
+    const audio = new Audio("../assets/audio/phonering.mp3");
+    endingAudio = audio;
+    const fail = () => {
+      if (endingAudio !== audio) return;
+      endingAudio = null;
+      endingAudioStatus = "unavailable";
+      render();
+    };
+    audio.addEventListener("ended", () => {
+      if (endingAudio !== audio) return;
+      if (endingAudioStatus === "ringing") {
+        endingAudioStatus = "playing";
+        audio.src = item.audio;
+        render();
+        audio.play().catch(fail);
+      } else {
+        endingAudio = null;
+        endingAudioStatus = "finished";
+        render();
+      }
+    });
+    audio.addEventListener("error", fail);
+    audio.play().catch(fail);
+  }
+  function stopGameMusic() {
+    if (gameMusicAudio) gameMusicAudio.pause();
+    gameMusicAudio = null;
+  }
+  function stopGameEffect() {
+    if (gameEffectAudio) gameEffectAudio.pause();
+    gameEffectAudio = null;
+  }
+  function playGameMusic(kind) {
+    stopGameMusic();
+    const files = { maze: "maze%20muncher.mp3", runner: "obstacle%20run.mp3" };
+    if (!files[kind]) return;
+    const audio = new Audio(`../assets/audio/${files[kind]}`);
+    gameMusicAudio = audio;
+    audio.muted = state.muted;
+    audio.play().catch(() => { if (gameMusicAudio === audio) gameMusicAudio = null; });
+  }
+  function playGameEffect(kind, onEnded) {
+    stopGameEffect();
+    if (state.muted) return;
+    const files = { safe: "minesweeper%20safe.mp3", boom: "minesweeper%20boom.mp3", success: "minesweeper%20success.mp3" };
+    const audio = new Audio(`../assets/audio/${files[kind]}`);
+    gameEffectAudio = audio;
+    audio.addEventListener("ended", () => {
+      if (gameEffectAudio !== audio) return;
+      gameEffectAudio = null;
+      onEnded?.();
+    });
+    audio.play().catch(() => { if (gameEffectAudio === audio) gameEffectAudio = null; });
+  }
   function stopGame() {
     if (gameInterval) clearInterval(gameInterval);
     gameInterval = null;
+    stopGameMusic();
+    stopGameEffect();
     game = null;
   }
   function go(screen, payload = null, replace = false) {
     if (state.gameOver || (state.forced && !state.ending && screen !== "dialer" && screen !== "ending")) return;
+    if (state.ending && screen !== "ending" && screen !== "evidence") return;
     if (ui.screen === "game" && screen !== "game") stopGame();
+    if (ui.screen === "settings" && screen !== "settings") stopRingtone();
+    if (ui.screen === "voicemail" && (screen !== "voicemail" || payload !== ui.payload)) stopVoicemail();
     if (!replace) history.push({ ...ui });
     ui = { screen, payload };
     gateError = "";
@@ -130,13 +261,17 @@
     if (modal) { if (modal.type !== "battery") { modal = null; renderModal(); } return; }
     if (state.gameOver || state.forced || ui.screen === "ending") return;
     if (ui.screen === "game") stopGame();
+    if (ui.screen === "settings") stopRingtone();
+    if (ui.screen === "voicemail") stopVoicemail();
     ui = history.pop() || { screen: "home", payload: null };
     render();
     screenEl.scrollTop = 0;
   }
   function home() {
-    if (modal || state.gameOver || state.forced || ui.screen === "ending") return;
+    if (modal || state.gameOver || state.forced || state.ending) return;
     if (ui.screen === "game") stopGame();
+    if (ui.screen === "settings") stopRingtone();
+    if (ui.screen === "voicemail") stopVoicemail();
     history = [];
     ui = { screen: "home", payload: null };
     render();
@@ -163,6 +298,8 @@
       if (!state.contacts.length) { state.contacts.push("rina"); state.fallbackContactRevealed = true; }
       save();
       stopGame();
+      stopRingtone();
+      stopVoicemail();
       history = [];
       ui = { screen: "dialer", payload: null };
       modal = { type: "battery" };
@@ -204,7 +341,7 @@
       case "home": return `<p class="screen-label">Menu</p><div class="screen-grid">${[
         ["Messages", "messages", "Texts & folders"], ["Calls", "calls", "Dialer & contacts"],
         ["Voicemail", "voicemail", state.unlocked.voicemail ? "2 recordings" : "PIN required"],
-        ["Settings", "settings", "Ringtone"], ["Memos", "memos", state.unlocked.memos ? "6 entries" : "PIN required"],
+        ["Memos", "memos", state.unlocked.memos ? "6 entries" : "PIN required"],
         ["Photos", "photos", "Albums"], ["Games", "games", "3 games"]
       ].map(([name, action, sub]) => `<button type="button" class="screen-card" data-action="open-app" data-id="${action}"><strong>${name}</strong><span>${sub}</span></button>`).join("")}</div>`;
       case "folders": return `<p class="screen-label">Messages</p><h2>Folders</h2>${button(`Inbox · ${conversationGroups("inbox").length} conversations`, "open-folder", 'data-id="inbox"')}${button(`Echo archive ${state.unlocked.archive ? "· Open" : "· Locked"}`, "open-app", 'data-id="archive"')}${button(`Deleted ${state.unlocked.deleted ? "· Open" : "· Locked"}`, "open-app", 'data-id="deleted"')}`;
@@ -241,7 +378,7 @@
     return [...new Set(list.map(item => item.contact))].map(contact => ({ contact, entries: conversationEntries(folder, contact) })).sort((a, b) => b.entries.at(-1).sort.localeCompare(a.entries.at(-1).sort));
   }
   function conversationName(contact) {
-    return { anonymous: "Anonymous", lauren: "Lauren", rina: "Rina", collins: "Ms. Collins", unknown: "Unknown" }[contact] || contact;
+    return { anonymous: "Anonymous", lauren: "Lauren", rina: "Rina", emma: "Emma", collins: "Ms. Collins", unknown: "Unknown" }[contact] || contact;
   }
   function renderThreads(folder) {
     return `<p class="screen-label">${folder === "archive" ? "Echo archive" : "Inbox"}</p><h2>Conversations</h2>${conversationGroups(folder).map(group => `<button type="button" class="thread-row" data-action="open-thread" data-folder="${folder}" data-id="${group.contact}"><strong>${escape(conversationName(group.contact))}</strong><span>${escape(group.entries.at(-1).date)}</span></button>`).join("")}`;
@@ -255,7 +392,7 @@
   }
   function renderGate(type) {
     const config = {
-      voicemail: ["Voicemail", "My favorite music", 4],
+      voicemail: ["Voicemail", "1 year = ??????", 6],
       memos: ["Memos", `Four digits. ${3 - state.memoWrong} ${3 - state.memoWrong === 1 ? "try" : "tries"} remain.`, 4],
       album: ["Locked album", "I’ll take extra Cane’s sauce", 5],
       archive: ["Echo archive", "The day Echo was first taken away. Eight digits.", 8],
@@ -275,15 +412,15 @@
     return `<p class="screen-label">Calls</p><h2>Discovered contacts</h2>${state.contacts.length ? state.contacts.map(id => `<div class="artifact"><strong>${escape(contactName(id))}</strong><p>${escape(DATA.contacts[id].number)}</p></div>`).join("") : "<p>No contacts discovered yet.</p>"}${button("Open dialer", "dialer")}`;
   }
   function renderSettings() {
-    return `<p class="screen-label">Calls &gt; Settings</p><h2>Ringtone</h2><div class="artifact"><strong>Ringtone 01 · Selected</strong><p>A quiet, old-fashioned tune.</p></div>${button("Play ringtone", "play-ringtone")}${button("Lyrics / description", "reveal-ringtone")}${ringtoneRevealed ? `<p class="feedback success">The description in the old music library reads: “the sound of silence.”</p><p class="screen-subtitle">Phone letter groups: 2 ABC · 3 DEF · 4 GHI · 5 JKL · 6 MNO · 7 PQRS · 8 TUV · 9 WXYZ.</p>` : ""}`;
+    return `<p class="screen-label">Calls &gt; Settings</p><h2>Ringtone</h2><div class="artifact"><strong>Ringtone 01 · Selected</strong></div>${button("Play ringtone", "play-ringtone")}<p id="ringtone-status" class="screen-subtitle" role="status" aria-live="polite">${escape(ringtoneStatus)}</p>`;
   }
   function renderList(title, list, kind) {
-    return `<p class="screen-label">${title}</p><h2>${title === "Memos" ? "Diary entries" : "Saved recordings"}</h2>${list.map(item => `<button type="button" class="thread-row" data-action="open-item" data-kind="${kind}" data-id="${item.id}"><strong>${escape(item.title)}</strong>${kind === "memo" ? "" : `<span>${escape(item.date)}</span>`}</button>`).join("")}`;
+    return `<p class="screen-label">${title}</p><h2>${title === "Memos" ? "Diary entries" : "Saved recordings"}</h2>${list.map(item => `<button type="button" class="thread-row" data-action="open-item" data-kind="${kind}" data-id="${item.id}"><strong>${escape(item.title)}</strong>${kind === "memo" || item.title === item.date ? "" : `<span>${escape(item.date)}</span>`}</button>`).join("")}`;
   }
   function renderVoicemail(id) {
     const item = DATA.voicemails.find(x => x.id === id);
     if (!item) return "";
-    return `<p class="screen-label">Voicemail · ${escape(item.date)}</p><h2>${escape(item.title)}</h2>${button("Play / Replay", "play-voicemail")}${button("Pause audio", "pause-audio")}<div class="transcript"><strong>Transcript</strong><p>${escape(item.text)}</p></div>`;
+    return `<p class="screen-label">Voicemail</p><h2>${escape(item.title)}</h2>${button("Play", "play-voicemail")}${button("Pause", "pause-voicemail")}${button("Replay", "replay-voicemail")}<p id="voicemail-status" class="screen-subtitle" role="status" aria-live="polite">${escape(voicemailStatus)}</p>`;
   }
   function renderMemo(id) {
     const item = DATA.memos.find(x => x.id === id);
@@ -344,7 +481,9 @@
     const endingNumbers = { lauren: 1, rina: 2, emma: 3, collins: 4 };
     const item = DATA.endings[state.ending];
     if (!item) return "";
-    return `<p class="screen-label">Ending ${endingNumbers[state.ending]}/4</p><p class="screen-subtitle">Call completed · ${escape(DATA.contacts[state.ending].name)}</p><h2>${escape(item.title)}</h2>${item.lines.map(([speaker, line]) => `<div class="message-bubble ${speaker === "Player" ? "out" : ""}"><small>${escape(speaker)}</small><p>${escape(line)}</p></div>`).join("")}<div class="end-card">${escape(item.card)}</div><p class="screen-subtitle">Replay to explore another ending.</p>${button("Review discovered evidence", "review-evidence")}${button("Replay investigation", "restart-request")}`;
+    const active = endingAudioStatus === "ringing" || endingAudioStatus === "playing";
+    const status = endingAudioStatus === "ringing" ? "Ringing..." : endingAudioStatus === "playing" ? "Call in progress." : endingAudioStatus === "unavailable" ? "Call audio unavailable." : "Call ended.";
+    return `<p class="screen-label">Ending ${endingNumbers[state.ending]}/4</p><p class="screen-subtitle">${escape(DATA.contacts[state.ending].name)}</p><h2>${escape(item.title)}</h2><p role="status">${status}</p>${active ? "" : `<div class="end-card">${escape(item.card)}</div>${button("Review discovered evidence", "review-evidence")}${button("Start a new investigation", "restart-request")}`}`;
   }
   function renderEvidenceScreen() {
     return `<p class="screen-label">Case file</p><h2>Discovered evidence</h2>${state.viewed.filter(id => DATA.evidence[id]).map(id => `<div class="artifact"><strong>${escape(DATA.evidence[id][0])}</strong><p>${escape(DATA.evidence[id][1])}</p></div>`).join("") || "<p>No evidence recorded yet.</p>"}${button("Back to ending", "ending")}`;
@@ -354,8 +493,8 @@
     const star = "(base) StarryDreamer@Macbook-Pro ~ %";
     const perla = "(base) Perla@Macbook-Pro ~ %";
     const remote = "(venv) RemoteUser@ssh~connect ~ %";
-    const ownerSuccess = "That's me! You may have found a few clues about Echo already. Can you find out more?";
-    const echoSuccess = "That's right. Echo was an old project of mine, but there's more to the story. This phone has enough credit for ONLY ONE last call. You can call only one person, so choose someone you think can help you uncover the truth.";
+    const ownerSuccess = "That's me! Echo? Ain't you curious about who Echo is and what happened to her/him? Tell me more about Echo.";
+    const echoSuccess = "That's right. Echo was an old project of mine, but there's more to the story. By now, you probably know a lot about me and Echo's past. These are memories I've been afraid to face for twenty years-- and that's why you are here to help! I want to make peace with what happened when Echo shut down. Was it a misunderstanding left unresolved, a warm support that went unanswered, or someone pulling the strings behind the scenes? I don't know which of these has kept me trapped all this time. This phone has enough credit for ONLY ONE last call. You can call only one person, so choose someone you think can help me find closure and embrace the person I was twenty years ago.";
     const line = (speaker, message) => `<p class="terminal-dialogue"><span class="terminal-prompt">${escape(speaker)}</span> <span>${escape(message)}</span></p>`;
     const answerForm = (kind, id, label) => `<form class="terminal-answer" data-form="${kind}"><label for="${id}">${remote}</label><input id="${id}" name="answer" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="${escape(label)}" required></form>`;
     const replies = {
@@ -423,7 +562,7 @@
   }
 
   function submitGate(type, value) {
-    const codes = { voicemail: "8767", memos: "1231", album: "39870", archive: "20061113", deleted: "14789" };
+    const codes = { voicemail: "525600", memos: "1231", album: "39870", archive: "20061113", deleted: "14789" };
     if (!(type in codes)) return;
     if (type === "deleted" && state.deletedAttempt) return;
     if (type === "memos" && state.memoWrong >= 3) return;
@@ -451,6 +590,7 @@
     const id = Object.keys(DATA.contacts).find(key => DATA.contacts[key].number === value);
     if (!id || !state.contacts.includes(id)) { dialError = "No connection. This number is not among the contacts you have found."; render(); return; }
     if (id === "lauren" && !state.apologySent) { dialError = "This number has not been revealed yet."; render(); return; }
+    if (state.muted) { dialError = "Turn sound on before placing the call."; render(); return; }
     dialError = "";
     modal = { type: "call", contact: id };
     renderModal();
@@ -502,7 +642,7 @@
       const submitted = form.elements.answer.value.trim();
       if (!submitted) return;
       if (!state.started) { state.started = true; discover("thread:new"); ui = { screen: "home", payload: null }; }
-      if (["perla", "佩拉"].includes(submitted.toLowerCase())) { state.stage = 2; recordTerminalAnswer("owner", submitted, "owner-correct"); save(); tone([523, 659]); render(); focusTerminalAnswer(); }
+      if (/perla/i.test(submitted) || submitted.includes("佩拉")) { state.stage = 2; recordTerminalAnswer("owner", submitted, "owner-correct"); save(); tone([523, 659]); render(); focusTerminalAnswer(); }
       else wrongAnswer("owner", submitted);
     } else if (kind === "echo") {
       const submitted = form.elements.answer.value.trim();
@@ -581,14 +721,19 @@
         if (input) { input.value = DATA.contacts[target.dataset.id].number; input.focus(); }
         break;
       }
-      case "play-ringtone": tone([392, 440, 349, 392]); ringtoneRevealed = true; discover("ringtone"); render(); break;
-      case "reveal-ringtone": ringtoneRevealed = true; discover("ringtone"); render(); break;
-      case "play-voicemail": tone([440, 392]); toast("Voicemail playing. The full transcript is shown below."); break;
-      case "pause-audio": if (audioContext?.state === "running") audioContext.suspend(); toast("Audio paused. Transcript remains available."); break;
+      case "play-ringtone": discover("ringtone"); render(); playRingtone(); break;
+      case "play-voicemail": playVoicemail(); break;
+      case "pause-voicemail": if (voicemailAudio) { voicemailAudio.pause(); setVoicemailStatus("Recording paused."); } break;
+      case "replay-voicemail": playVoicemail(true); break;
       case "open-game": startGameView(target.dataset.id); break;
       case "game-start": startGame(); break;
       case "game-pause": toggleGamePause(); break;
-      case "game-restart": startGameView(game.kind); break;
+      case "game-restart": {
+        const kind = game.kind;
+        startGameView(kind);
+        if (kind !== "mines") startGame();
+        break;
+      }
       case "game-exit": stopGame(); back(); break;
       case "game-accessible": completeGame("Accessible attempt completed"); break;
       case "game-left": moveGame("ArrowLeft"); break;
@@ -606,7 +751,14 @@
         break;
       }
       case "restart-request": modal = { type: "restart" }; renderModal(); break;
-      case "toggle-mute": state.muted = !state.muted; save(); render(); break;
+      case "toggle-mute":
+        if (endingAudioStatus === "ringing" || endingAudioStatus === "playing") { toast("Wait for the call to finish."); break; }
+        state.muted = !state.muted;
+        if (ringtoneAudio) ringtoneAudio.muted = state.muted;
+        if (voicemailAudio) voicemailAudio.muted = state.muted;
+        if (gameMusicAudio) gameMusicAudio.muted = state.muted;
+        if (gameEffectAudio) gameEffectAudio.muted = state.muted;
+        save(); render(); break;
       case "modal-cancel": cancelModal(); break;
       case "modal-confirm": confirmModal(); break;
     }
@@ -635,6 +787,7 @@
       render();
     } else if (current.type === "call") {
       if (state.callCredit && state.stage === 3 && state.contacts.includes(current.contact)) {
+        if (state.muted) { dialError = "Turn sound on before placing the call."; render(); return; }
         state.batteryAtEnd = batteryPercent();
         state.callCredit = 0;
         state.ending = current.contact;
@@ -642,18 +795,23 @@
         stopGame();
         history = [];
         ui = { screen: "ending", payload: null };
-        tone([392, 330, 262]);
+        endingAudioStatus = "ringing";
+        render();
+        playEndingAudio();
+        return;
       }
       render();
     } else if (current.type === "restart") restart();
   }
   function restart() {
     stopGame();
+    stopRingtone();
+    stopVoicemail();
+    stopEndingAudio();
     state = defaultState();
     ui = { screen: "opening", payload: null };
     history = [];
     modal = null;
-    ringtoneRevealed = false;
     gateError = dialError = "";
     save();
     render();
@@ -675,8 +833,8 @@
     if (/^[0-9*#]$/.test(key)) {
       const phoneInput = screenEl.querySelector("[data-phone-input]");
       if (phoneInput && phoneInput.value.length < phoneInput.maxLength) { phoneInput.value += key; phoneInput.focus(); }
-      else if (ui.screen === "home" && key >= "1" && key <= "7") {
-        openApp(["messages", "calls", "voicemail", "settings", "memos", "photos", "games"][Number(key) - 1]);
+      else if (ui.screen === "home" && key >= "1" && key <= "6") {
+        openApp(["messages", "calls", "voicemail", "memos", "photos", "games"][Number(key) - 1]);
       }
       return;
     }
@@ -735,12 +893,13 @@
     if (!game || game.status !== "ready") return;
     game.status = "running";
     gameInterval = setInterval(tickGame, 1000);
+    playGameMusic(game.kind);
     render();
   }
   function toggleGamePause() {
     if (!game || !["running", "paused"].includes(game.status)) return;
-    if (game.status === "running") { game.status = "paused"; clearInterval(gameInterval); gameInterval = null; }
-    else { game.status = "running"; gameInterval = setInterval(tickGame, 1000); }
+    if (game.status === "running") { game.status = "paused"; clearInterval(gameInterval); gameInterval = null; gameMusicAudio?.pause(); }
+    else { game.status = "running"; gameInterval = setInterval(tickGame, 1000); gameMusicAudio?.play().catch(() => {}); }
     render();
   }
   function tickGame() {
@@ -766,6 +925,7 @@
     if (!game || game.status === "done") return;
     clearInterval(gameInterval);
     gameInterval = null;
+    stopGameMusic();
     game.status = "done";
     game.result = result;
     if (!state.completedGames.includes(game.kind)) state.completedGames.push(game.kind);
@@ -816,10 +976,13 @@
     }
     game.firstClick = false;
     game.revealed.add(index);
-    if (game.mines.has(index)) { completeGame("A mine was revealed"); return; }
+    if (game.mines.has(index)) { completeGame("A mine was revealed"); playGameEffect("boom"); return; }
     game.score = game.revealed.size;
-    if (game.revealed.size === 20) completeGame("Field cleared");
-    else render();
+    if (game.revealed.size === 20) {
+      const completedGame = game;
+      completeGame("Field cleared");
+      playGameEffect("safe", () => { if (game === completedGame && game.status === "done") playGameEffect("success"); });
+    } else { playGameEffect("safe"); render(); }
   }
 
   checkDeadline();

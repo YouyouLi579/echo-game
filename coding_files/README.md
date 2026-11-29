@@ -20,4 +20,6 @@ Then visit `http://localhost:8765/coding_files/`.
 - `data.js` — story text, artifacts, contacts, and endings
 - `app.js` — navigation, puzzles, mini-games, saving, and ending logic
 
-The game saves progress in browser local storage. Use **Restart** or **Replay investigation** to begin a new run. Audio is optional; all story clues and calls have readable text.
+The game saves progress in browser local storage. Use **Restart** or **Start a new investigation** to begin a new run. Voicemail clues play from the bundled MP3 recordings and have no on-screen transcript. After an ending call is confirmed, `phonering.mp3` plays first and the corresponding character's MP3 plays automatically when it ends. Each call plays once, with no transcript or audio replay control. Turn sound on before placing a call.
+
+Maze Muncher and Obstacle Run play their own audio while a round runs; **Start** and **Restart** start playback, and ending or exiting a round stops it. Minesweeper plays a safe, boom, or success effect for the corresponding reveal or completed board.
