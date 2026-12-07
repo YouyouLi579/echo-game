@@ -8,10 +8,10 @@
   <title>Echo — Remote Desktop Investigation</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css?v=2">
-  <link rel="stylesheet" href="desktop.css?v=7">
+  <link rel="stylesheet" href="desktop.css?v=10">
   <script defer src="data.js?v=15"></script>
   <script defer src="zh.js?v=23"></script>
-  <script defer src="app.js?v=31"></script>
+  <script defer src="app.js?v=34"></script>
 </head>
 <body>
   <div class="desktop-topbar" aria-label="Remote desktop status">
@@ -90,6 +90,33 @@
 
   <div id="ssh-gate" class="ssh-gate" role="dialog" aria-modal="true" aria-labelledby="ssh-title">
     <div class="ssh-window"><div class="window-titlebar"><div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div><span>Terminal — Secure Shell</span><span class="window-titlebar-right">local</span></div><div class="ssh-body"><p id="ssh-title">ECHO REMOTE DESKTOP</p><p>Type the connection command to open the archived desktop.</p><form data-form="ssh"><label for="ssh-command">local@terminal:~$</label><input id="ssh-command" name="command" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required><button type="submit">Connect</button></form><p id="ssh-error" role="alert" aria-live="assertive"></p></div></div>
+  </div>
+  <div id="intro-mail" class="intro-mail" role="dialog" aria-modal="true" aria-label="Message from Anonymous">
+    <div class="mail-window">
+      <div class="mail-toolbar" aria-hidden="true">
+        <span class="mail-traffic"><i></i><i></i><i></i></span>
+        <span class="mail-send">➤</span><span class="mail-toolbar-divider"></span><span class="mail-chevron">⌄</span>
+        <span class="mail-list-icon">▤</span><span class="mail-chevron">⌄</span>
+        <span class="mail-toolbar-spacer"></span>
+        <span class="mail-tool">↶</span><span class="mail-tool">♧</span><span class="mail-tool">▢</span><span class="mail-tool mail-aa">Aa</span><span class="mail-tool">☻</span><span class="mail-tool">▣</span><span class="mail-chevron">⌄</span>
+      </div>
+      <div class="mail-formatbar" aria-hidden="true"><span class="mail-font">Helvetica <b>⌄</b></span><span class="mail-size">12 <b>⌄</b></span><span class="mail-ink"></span><span class="mail-color">a̸</span><strong>B</strong><em>I</em><u>U</u><s>S</s><span class="mail-align">☰</span><span>☷</span><span>☰</span><span>☷</span><span>⌄</span><span>➜</span><span>⌄</span></div>
+      <div class="mail-headers">
+        <div><span>To:</span><span>player</span></div>
+        <div><span>Cc:</span><span></span></div>
+        <div><span>Subject:</span><span>HELP</span><span class="mail-priority" aria-hidden="true">! ⌃</span></div>
+        <div><span>From:</span><span>Anonymous</span></div>
+      </div>
+      <div class="mail-body">
+        <p>Hi player,</p>
+        <p>I'm glad you found this website. To be honest, I wasn't expecting anyone to find it so soon.</p>
+        <p>I know this might sound strange, especially coming from someone you've never met, but I need a favor. I've been trying to recover some old records from a Nokia phone. There’s something inside that is strongly related to the construction of this website.</p>
+        <p>Unfortunately, something has come up, and I can't finish the job myself. That's where I need your help. I've already connected the phone to my desktop, so you should be able to access it remotely. You won't need to be here in person.</p>
+        <p>I've left the connection details below. I think you'll figure out how to connect by yourself.</p>
+        <p class="mail-notes"><strong>Connection Notes:</strong><br>Server access is available at all times, but<br>Sometimes, the connection may drop if the signal is unstable.<br>Hopefully, you won’t run into this issue.</p>
+        <p class="mail-notes">To get started, you need to visit this <a id="mail-link" href="#ssh-gate">link</a><br>Reconnect if you're inactive for too long.<br>Anything on the old phone can be useful – be careful!<br>Communicate with me through the terminal window on the right<br>It won’t take you long, about 20-30 minutes<br>No external resources are allowed in case of data leakage.<br>Good luck!</p>
+      </div>
+    </div>
   </div>
   <div id="modal-root"></div>
   <div id="toast" role="status" aria-live="polite"></div>

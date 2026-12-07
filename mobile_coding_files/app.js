@@ -392,7 +392,7 @@
   }
   function renderGate(type) {
     const config = {
-      voicemail: ["Voicemail", "1 year = ??????", 6],
+      voicemail: ["Voicemail", "🎵1 year = ??????🎵", 6],
       memos: ["Memos", `Four digits. ${3 - state.memoWrong} ${3 - state.memoWrong === 1 ? "try" : "tries"} remain.`, 4],
       album: ["Locked album", "I’ll take extra Cane’s sauce", 5],
       archive: ["Echo archive", "The day Echo was first taken away. Eight digits.", 8],
@@ -627,7 +627,7 @@
     if (kind === "ssh") {
       const command = form.elements.command.value.trim().replace(/\s+/g, " ").toLowerCase();
       if (command === "ssh tracing") { state.sshConnected = true; state.sshLoginAt = Date.now(); save(); render(); focusTerminalAnswer(); }
-      else { document.getElementById("ssh-error").textContent = "Wrong command, please read the connection notes carefully. Typical command format: ssh xxxxx"; localize(document.getElementById("ssh-error")); }
+      else { document.getElementById("ssh-error").textContent = "Wrong command, please read the connection notes carefully. Typical command format: ssh xxxxxxx"; localize(document.getElementById("ssh-error")); }
       return;
     }
     if (!state.sshConnected || state.gameOver) return;

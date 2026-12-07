@@ -28,6 +28,7 @@
     } catch { return defaultState(); }
   }
   let state = loadState();
+  let mailOpened = false;
   if (state.sshConnected && !state.sshLoginAt) { state.sshLoginAt = Date.now(); save(); }
   let language = (() => { try { return localStorage.getItem(LANGUAGE_KEY) === "zh" ? "zh" : "en"; } catch { return "en"; } })();
   const originalText = new WeakMap();
@@ -37,13 +38,14 @@
     const walker = document.createTreeWalker(root, 4);
     let node;
     while ((node = walker.nextNode())) {
-      if (node.parentElement?.closest("script,style,.terminal-typed-value")) continue;
+      if (node.parentElement?.closest("script,style,.terminal-typed-value,#intro-mail")) continue;
       if (!originalText.has(node)) originalText.set(node, node.nodeValue);
       const english = originalText.get(node);
       node.nodeValue = language === "zh" ? window.ECHO_TRANSLATE_ZH(english) : english;
     }
     const elements = [root, ...root.querySelectorAll("[placeholder],[aria-label],[title]")];
     for (const element of elements) {
+      if (element.closest("#intro-mail")) continue;
       let originals = originalAttributes.get(element);
       if (!originals) { originals = {}; originalAttributes.set(element, originals); }
       for (const attr of ["placeholder", "aria-label", "title"]) {
@@ -67,6 +69,7 @@
   let history = [];
   let modal = state.forced && !state.ending ? { type: "battery" } : null;
   let gateError = "";
+  let sshErrorShown = false;
   let dialError = "";
   let ringtoneAudio = null;
   let ringtoneStatus = "Ready to play.";
@@ -319,8 +322,22 @@
     localize(statusEl);
     localize(document.querySelector(".phone-bottom"));
   }
+  function renderSshError() {
+    document.getElementById("ssh-error").innerHTML = !sshErrorShown ? "" : language === "zh"
+      ? '命令错误，请仔细阅读<a id="ssh-notes-link" href="#intro-mail"><strong>连接说明</strong></a>。常见命令格式：ssh xxxxxxx'
+      : 'Wrong command, please read the <a id="ssh-notes-link" href="#intro-mail"><strong>connection notes</strong></a> carefully. Typical command format: ssh xxxxxxx';
+  }
   function render() {
-    document.getElementById("ssh-gate").hidden = state.sshConnected;
+    const mailVisible = !state.sshConnected && !mailOpened;
+    const mail = document.getElementById("intro-mail");
+    mail.hidden = !mailVisible;
+    mail.inert = !mailVisible;
+    const sshGate = document.getElementById("ssh-gate");
+    sshGate.hidden = state.sshConnected;
+    sshGate.inert = mailVisible;
+    document.querySelector(".desktop-topbar").inert = !state.sshConnected;
+    document.querySelector(".page-shell").inert = !state.sshConnected;
+    document.querySelector(".language-switch").inert = mailVisible;
     document.getElementById("session-status").textContent = state.sshConnected ? "CONNECTED" : "DISCONNECTED";
     renderStatus();
     screenEl.innerHTML = renderScreen();
@@ -331,6 +348,7 @@
     document.title = language === "zh" ? "Echo — 远程桌面调查" : "Echo — Remote Desktop Investigation";
     document.getElementById("lang-en")?.setAttribute?.("aria-pressed", String(language === "en"));
     document.getElementById("lang-zh")?.setAttribute?.("aria-pressed", String(language === "zh"));
+    renderSshError();
     localize(document.body);
   }
   const button = (label, action, attrs = "", className = "screen-button") => `<button type="button" class="${className}" data-action="${action}" ${attrs}>${label}</button>`;
@@ -392,7 +410,7 @@
   }
   function renderGate(type) {
     const config = {
-      voicemail: ["Voicemail", "1 year = ??????", 6],
+      voicemail: ["Voicemail", "🎵1 year = ??????🎵", 6],
       memos: ["Memos", `Four digits. ${3 - state.memoWrong} ${3 - state.memoWrong === 1 ? "try" : "tries"} remain.`, 4],
       album: ["Locked album", "I’ll take extra Cane’s sauce", 5],
       archive: ["Echo archive", "The day Echo was first taken away. Eight digits.", 8],
@@ -626,8 +644,8 @@
     const kind = form.dataset.form;
     if (kind === "ssh") {
       const command = form.elements.command.value.trim().replace(/\s+/g, " ").toLowerCase();
-      if (command === "ssh tracing") { state.sshConnected = true; state.sshLoginAt = Date.now(); save(); render(); focusTerminalAnswer(); }
-      else { document.getElementById("ssh-error").textContent = "Wrong command, please read the connection notes carefully. Typical command format: ssh xxxxx"; localize(document.getElementById("ssh-error")); }
+      if (command === "ssh tracing") { sshErrorShown = false; state.sshConnected = true; state.sshLoginAt = Date.now(); save(); render(); focusTerminalAnswer(); }
+      else { sshErrorShown = true; renderSshError(); }
       return;
     }
     if (!state.sshConnected || state.gameOver) return;
@@ -662,6 +680,20 @@
   }
 
   function handleClick(event) {
+    if (event.target.closest("#ssh-notes-link")) {
+      event.preventDefault();
+      mailOpened = false;
+      render();
+      document.getElementById("mail-link").focus();
+      return;
+    }
+    if (event.target.closest("#mail-link")) {
+      event.preventDefault();
+      mailOpened = true;
+      render();
+      document.getElementById("ssh-command").focus();
+      return;
+    }
     const languageButton = event.target.closest("[data-lang]");
     if (languageButton) { setLanguage(languageButton.dataset.lang); return; }
     if (!state.sshConnected) return;
@@ -809,12 +841,15 @@
     stopVoicemail();
     stopEndingAudio();
     state = defaultState();
+    mailOpened = false;
+    sshErrorShown = false;
     ui = { screen: "opening", payload: null };
     history = [];
     modal = null;
     gateError = dialError = "";
     save();
     render();
+    document.getElementById("mail-link").focus();
     toast("Fresh investigation started.");
   }
   function handleKey(key) {
@@ -987,5 +1022,6 @@
 
   checkDeadline();
   render();
+  if (!state.sshConnected) document.getElementById("mail-link").focus();
   setInterval(checkDeadline, 1000);
 })();
